@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Raccoglitore Virtuale</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#0b1d18">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Raccoglitore">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icona-180.png">
+<link rel="icon" href="icona-192.png">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px;background:#0b1d18;color:#e9f5f0;font:16px/1.45 "Avenir Next","Segoe UI",system-ui,sans-serif}
+form,#attesa{width:100%;max-width:360px;display:flex;flex-direction:column;gap:14px;text-align:center}
+img{width:88px;height:88px;border-radius:20px;margin:0 auto}
+h1{font-size:22px;margin:0}
+p{margin:0;color:#8fb5a8}
+input,button{font:inherit;border-radius:12px;padding:14px 16px;width:100%}
+input{background:#12302a;border:1px solid #245247;color:#e9f5f0;text-align:center;letter-spacing:1px}
+button{background:#4fe0a8;color:#04261a;border:0;font-weight:700}
+button:disabled{opacity:.5}
+input:focus-visible,button:focus-visible{outline:2px solid #4fe0a8;outline-offset:2px}
+#err{color:#f2c14e;min-height:1.45em}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="attesa"><img src="icona-192.png" alt=""><p id="stato">Apro il raccoglitore…</p><button id="riprova" type="button" hidden>Riprova</button></div>
+<form id="f" hidden>
+  <img src="icona-192.png" alt="">
+  <h1>Raccoglitore Virtuale</h1>
+  <p>Versione beta riservata. Scrivi il codice di accesso che hai ricevuto.</p>
+  <input id="c" aria-label="Codice di accesso" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Codice di accesso" required>
+  <button id="b">Entra</button>
+  <p id="err" role="alert"></p>
+</form>
+<script>
+(() => {
+  const CH='raccoglitore_beta_codice', el=id=>document.getElementById(id);
+  const b64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+  const pulisci=t=>t.toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+  let pacco=null;
+  async function apri(codice){
+    const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pulisci(codice)),'PBKDF2',false,['deriveBits']);
+    const k=new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:b64(pacco.sale),iterations:pacco.giri},base,512));
+    const iv=b64(pacco.iv), dati=b64(pacco.dati), tutto=new Uint8Array(iv.length+dati.length); tutto.set(iv); tutto.set(dati,iv.length);
+    const hm=await crypto.subtle.importKey('raw',k.slice(32),{name:'HMAC',hash:'SHA-256'},false,['verify']);
+    if(!await crypto.subtle.verify('HMAC',hm,b64(pacco.firma),tutto)) return null;
+    const ak=await crypto.subtle.importKey('raw',k.slice(0,32),'AES-CBC',false,['decrypt']);
+    return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-CBC',iv},ak,dati));
+  }
+  const mostra=html=>{ document.open(); document.write(html); document.close(); };
+  const chiedi=msg=>{ el('attesa').hidden=true; el('f').hidden=false; el('err').textContent=msg||''; el('c').focus(); };
+  async function avvia(){
+    el('riprova').hidden=true; el('stato').textContent='Apro il raccoglitore…';
+    try{ const r=await fetch('app.json',{cache:'no-cache'}); if(!r.ok) throw 0; pacco=await r.json(); }
+    catch(_){ el('stato').textContent='Non riesco a scaricare l\'app. Controlla la connessione a Internet.'; el('riprova').hidden=false; return; }
+    let c=null; try{ c=localStorage.getItem(CH); }catch(_){}
+    if(!c) return chiedi();
+    const h=await apri(c); if(h) mostra(h); else chiedi('Il codice è cambiato: scrivi quello nuovo. La tua collezione è al sicuro.');
+  }
+  el('riprova').onclick=avvia;
+  el('f').onsubmit=async e=>{
+    e.preventDefault(); el('b').disabled=true; el('err').textContent='';
+    const c=el('c').value, h=await apri(c); el('b').disabled=false;
+    if(!h){ el('err').textContent='Codice non corretto.'; return; }
+    try{ localStorage.setItem(CH,pulisci(c)); }catch(_){}
+    mostra(h);
+  };
+  avvia();
+})();
+</script>
+</body>
+</html>
